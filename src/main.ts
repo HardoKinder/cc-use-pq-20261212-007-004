@@ -1,7 +1,8 @@
 import { writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { id, integer, locale, type Locale } from "./program/events.js";
-import { readDocument, streamFiles } from "./program/files.js";
+import { readDocument, resumeFiles, scanFiles, streamFiles } from "./program/files.js";
+import { sealProgress } from "./program/progress.js";
 import { areaLedger, issueWindow, compareSources } from "./program/ledger.js";
 import { walkSchedule, stopSummary } from "./signs/sweep.js";
 import { scanDifferences } from "./stream/provenance.js";
@@ -16,6 +17,8 @@ import { editorHistory, issueRegister, routeHistory, shutdownReport } from "./si
 
 const HELP = [
   "inventory CHUNK ID=PATH...",
+  "checkpoint CHUNK PROGRESS ID=PATH...",
+  "resume CHUNK PROGRESS ID=PATH...",
   "walk CHUNK AREA VERSION FROM TO LOCALE LIMIT SOURCE...",
   "stops CHUNK AREA VERSION FROM TO LOCALE SOURCE...",
   "ledger CHUNK AREA LIMIT SOURCE...",
@@ -82,8 +85,10 @@ export async function command(args: string[]) {
   }
   if (verb === "stream-diff") {
     const limit = numeric(fields[0], 1, 200);
-    const earlier = await readSource(location(get(fields, 1)), chunk, 16 * 1024 * 1024);
-    const next = await readSource(location(get(fields, 2)), chunk, 16 * 1024 * 1024);
+    // Comparisons only need ranges and digests, so parsed values are dropped
+    // as soon as each payload is validated.
+    const earlier = await readSource(location(get(fields, 1)), chunk, 16 * 1024 * 1024, { retain: "proofs" });
+    const next = await readSource(location(get(fields, 2)), chunk, 16 * 1024 * 1024, { retain: "proofs" });
     return scanDifferences(earlier.data, next.data, limit);
   }
   if (verb === "area-diff") {
@@ -97,6 +102,22 @@ export async function command(args: string[]) {
   }
   if (verb === "inventory") {
     return inventory(await source(fields));
+  }
+  if (verb === "checkpoint") {
+    const scanned = await scanFiles(fields.slice(1), chunk);
+    const document = sealProgress(scanned.progress);
+    await writeFile(get(fields, 0), JSON.stringify(document) + "\n", { flag: "wx" });
+    return { saved: true, sources: document.sources.length, materials: scanned.materials };
+  }
+  if (verb === "resume") {
+    const progress = await readDocument(get(fields, 0), 8 * 1024 * 1024);
+    const result = await resumeFiles(fields.slice(1), chunk, progress);
+    return { sources: result.program.sources, accepted: result.program.accepted.size,
+      controversial: Array.from(result.program.conflicting.keys()).sort(),
+      duplicates: result.program.duplicates, suspended: result.suspended,
+      progressState: result.progressState, ...(result.note ? { note: result.note } : {}),
+      attestations: result.attestations, materials: result.materials,
+      progress: sealProgress(result.progress) };
   }
   if (verb === "verify" || verb === "origins") {
     const proof = await readDocument(get(fields, 0), 8 * 1024 * 1024);

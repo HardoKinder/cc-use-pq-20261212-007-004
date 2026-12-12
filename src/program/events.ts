@@ -107,6 +107,13 @@ export function fingerprint(value: unknown) {
   return value;
 }
 
+/**
+ * A payload that was already rejected during the scan. Its message is the
+ * diagnostic the record would produce, so a failed parse is reported once
+ * without keeping the raw JSON alive.
+ */
+export class InvalidRecord extends RangeError {}
+
 export function parseRecord(raw: unknown): ProgrammeRecord {
   const kind = raw && typeof raw === "object" && Object.hasOwn(raw, "kind") ? (raw as Record<string, unknown>).kind : null;
   if (kind === "route") {

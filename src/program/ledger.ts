@@ -56,6 +56,9 @@ export function compareSources(a: Program, b: Program, area: string, limit: numb
     if (JSON.stringify(left) === JSON.stringify(right) && JSON.stringify(leftConflicts) === JSON.stringify(rightConflicts)) {
       continue;
     }
+    // Same content at a different place or source is a provenance change,
+    // not a different record: the public meaning is identical and only the
+    // evidence that backs it moved.
     const category = !!rightConflicts.length ? "now-contested" : !!leftConflicts.length ? "previously-contested"
       : !right ? "missing" : !left ? "new" : JSON.stringify(left.record) === JSON.stringify(right.record) ? "different-source" : "different-value";
     codes.set(category, (codes.get(category) ?? 0) + 1);
